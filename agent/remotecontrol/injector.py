@@ -20,11 +20,52 @@ from .inputs import (
     EV_MOUSE_MOVE,
     EV_TEXT,
     EV_WHEEL,
+    KEY_ALT_L,
+    KEY_CONTROL_L,
+    KEY_SHIFT_L,
+    KEY_SUPER_L,
+    MOD_ALT,
+    MOD_CTRL,
+    MOD_SHIFT,
+    MOD_SUPER,
     MOUSE_LEFT,
     MOUSE_MIDDLE,
     MOUSE_RIGHT,
     InputEvent,
 )
+
+# Modifier bit -> Windows virtual-key / X11 keysym. Order: Shift, Ctrl, Alt, Super.
+MODIFIER_VKS = {
+    MOD_SHIFT: 0x10,
+    MOD_CTRL: 0x11,
+    MOD_ALT: 0x12,
+    MOD_SUPER: 0x5B,
+}
+MODIFIER_KEYSYMS = {
+    MOD_SHIFT: KEY_SHIFT_L,
+    MOD_CTRL: KEY_CONTROL_L,
+    MOD_ALT: KEY_ALT_L,
+    MOD_SUPER: KEY_SUPER_L,
+}
+_MOD_ORDER = (MOD_SHIFT, MOD_CTRL, MOD_ALT, MOD_SUPER)
+
+
+def modifier_values(modifiers: int, table: dict[int, int]) -> list[int]:
+    """Return the key codes for the modifier bits, in a fixed order."""
+    return [table[m] for m in _MOD_ORDER if modifiers & m and m in table]
+
+
+def key_sequence(key: int, pressed: bool, modifiers: int, table: dict[int, int]) -> list[tuple[int, bool]]:
+    """Key strokes to hold modifiers around one key event.
+
+    Returns (code, up) pairs. On press the modifiers go down first, then the
+    key. On release the key goes up first, then the modifiers. An empty
+    modifier byte returns just the key event.
+    """
+    mods = modifier_values(modifiers, table)
+    if pressed:
+        return [(m, False) for m in mods] + [(key, False)]
+    return [(key, True)] + [(m, True) for m in reversed(mods)]
 
 
 class Injector(ABC):
@@ -76,8 +117,8 @@ class X11Xdotool(Injector):
             for _ in range(min(abs(event.dy), 10)):
                 self._run("click", btn)
         elif event.type == EV_KEY:
-            keysym = f"0x{event.keysym:x}"
-            self._run("keydown" if event.pressed else "keyup", keysym)
+            for code, up in key_sequence(event.keysym, event.pressed, event.modifiers, MODIFIER_KEYSYMS):
+                self._run("keyup" if up else "keydown", f"0x{code:x}")
         elif event.type == EV_TEXT:
             self._run("type", "--delay", "0", event.text)
 
@@ -201,7 +242,8 @@ class WinSendInput(Injector):
         elif event.type == EV_KEY:
             vk = self._vk.get(event.keysym)
             if vk:
-                self._send_key(vk, up=not event.pressed)
+                for code, up in key_sequence(vk, event.pressed, event.modifiers, MODIFIER_VKS):
+                    self._send_key(code, up=up)
         elif event.type == EV_TEXT:
             for ch in event.text:
                 vk = self._vk.get(ord(ch))

@@ -102,10 +102,23 @@ const val KEY_LEFT = 0xFF51
 const val KEY_UP = 0xFF52
 const val KEY_RIGHT = 0xFF53
 const val KEY_DOWN = 0xFF54
+const val KEY_F1 = 0xFFBE
+const val KEY_F2 = 0xFFBF
+const val KEY_F3 = 0xFFC0
+const val KEY_F4 = 0xFFC1
+const val KEY_F5 = 0xFFC2
+const val KEY_F6 = 0xFFC3
+const val KEY_F7 = 0xFFC4
+const val KEY_F8 = 0xFFC5
+const val KEY_F9 = 0xFFC6
+const val KEY_F10 = 0xFFC7
+const val KEY_F11 = 0xFFC8
+const val KEY_F12 = 0xFFC9
 
 const val MOD_SHIFT = 0x01
 const val MOD_CTRL = 0x02
 const val MOD_ALT = 0x04
+const val MOD_SUPER = 0x08
 
 const val MOUSE_LEFT = 1
 const val MOUSE_MIDDLE = 2

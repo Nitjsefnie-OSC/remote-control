@@ -106,6 +106,7 @@ Reliability for input:
 - Phone assigns an input seq per event and keeps it pending.
 - Host applies an event once (dedupe window 256, reorders allowed) and always answers `INPUT_ACK(seq)`.
 - Phone resends the same payload with a new packet seq every 30 ms, up to 6 attempts, then counts it lost.
+- The KEY modifier byte holds the modifier keys down around the key event: on press the modifiers go down first, then the key; on release the key goes up first, then the modifiers. An empty modifier byte sends only the key.
 - Mouse moves are absolute positions, so a lost move self-heals with the next one. Button and key events are resent.
 
 ### Idle (T_IDLE)

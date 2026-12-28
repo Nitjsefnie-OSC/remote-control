@@ -21,9 +21,29 @@
         android:layout_height="wrap_content"
         android:layout_gravity="bottom"
         android:background="#B3000000"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
+        android:orientation="vertical"
         android:padding="4dp">
+
+        <!-- Optional keyboard row (#59): Ctrl, Alt, Shift, Win, F1..F12. -->
+        <HorizontalScrollView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:id="@+id/keyRow"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal" />
+        </HorizontalScrollView>
+
+        <LinearLayout
+            android:id="@+id/controlBar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
         <EditText
             android:id="@+id/textInput"
@@ -135,8 +155,9 @@
             android:minHeight="40dp"
             android:paddingLeft="8dp"
             android:paddingRight="8dp"
-            android:text="Q:High"
-            android:textSize="12sp" />
+                            android:text="Q:High"
+                android:textSize="12sp" />
+        </LinearLayout>
     </LinearLayout>
 
     <com.example.remotecontrol.PassThroughTextView
