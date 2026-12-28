@@ -60,8 +60,11 @@ jobs:
           import re,sys
           for t,b in re.findall(r'text="([^"]*)"[^>]*?bounds="([^"]*)"', open(sys.argv[1]).read()):
               if t: print(sys.argv[1], t[:300].replace("&#10;", " | "), b)
+          s=open(sys.argv[1]).read()
+          print(sys.argv[1],'TEXT FIELD',re.findall(r'resource-id="[^"]*textInput"[^>]*?bounds="([^"]*)"',s))
           P
           }
+          adb shell settings put secure immersive_mode_confirmations confirmed
           for d in 320 260; do
             adb shell wm size 720x1280; adb shell wm density $d
             adb shell am force-stop com.example.remotecontrol
@@ -69,7 +72,7 @@ jobs:
             sleep 14
             # A tap in the bottom strip and a swipe up bring the bar back.
             for try in 1 2 3; do
-              adb shell input swipe 640 715 640 500 200; look "bar-$d"
+              adb shell input swipe 640 715 640 500 200; [ $try = 1 ] && look "start-$d"; adb shell input swipe 1100 590 200 590 200; look "bar-$d"
               B=$(python3 -c "import re;m=re.search(r'text=\"Copy info\"[^>]*?bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]', open('bar-$d.xml').read(), re.I);print(*( [(int(m[1])+int(m[3]))//2,(int(m[2])+int(m[4]))//2] if m else []))")
               [ -n "$B" ] && break
             done
