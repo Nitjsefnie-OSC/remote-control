@@ -1,0 +1,75 @@
+name: OSC Wi-Fi note in the emulator
+on:
+  workflow_dispatch:
+    inputs:
+      target_ref:
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  note:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [30, 33]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.target_ref }}
+      - run: git rev-parse HEAD
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build and emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          S="$ANDROID_HOME/cmdline-tools/latest/bin"
+          yes | "$S/sdkmanager" --licenses > /dev/null 2>&1 || true
+          "$S/sdkmanager" "platforms;android-35" "build-tools;35.0.0" emulator platform-tools "system-images;android-${{ matrix.api }};default;x86_64" > /dev/null
+          (cd android && chmod +x ./gradlew && ./gradlew --no-daemon -q assembleDebug)
+          echo no | "$S/avdmanager" create avd -n t -k "system-images;android-${{ matrix.api }};default;x86_64" --device pixel_2 --force
+      - name: The main screen with and without Wi-Fi
+        run: |
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          mkdir -p "$RUNNER_TEMP/shots"; cd "$RUNNER_TEMP/shots"
+          emulator -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 > emu.txt 2>&1 &
+          timeout 300 adb wait-for-device
+          timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done'
+          adb root; sleep 3; adb wait-for-device
+          adb install -r "$GITHUB_WORKSPACE/android/app/build/outputs/apk/debug/app-debug.apk"
+          adb shell pm grant com.example.remotecontrol android.permission.POST_NOTIFICATIONS || true
+          bad=0
+          # look NAME yes|no : the note must (not) show within 60 s, and Connect stays enabled
+          look() {
+            for i in $(seq 20); do
+              adb shell uiautomator dump /sdcard/u.xml > /dev/null; adb exec-out cat /sdcard/u.xml > "$1.xml"
+              n=no; grep -q 'text="Not on Wi-Fi. Use the Tailscale address, or join the laptop Wi-Fi."' "$1.xml" && n=yes
+              c=no; python3 -c "import re,sys;sys.exit(0 if re.search(r'text=\"Connect\"[^>]*enabled=\"true\"', open('$1.xml').read(), re.I) else 1)" && c=yes
+              [ "$n$c" = "$2yes" ] && break; sleep 3
+            done
+            adb exec-out screencap -p > "$1.png"
+            net=$(adb shell dumpsys connectivity | grep -m1 -i "active default network")
+            echo "$1: note $n (want $2), connect enabled $c, $net"; [ "$n$c" = "$2yes" ] || bad=1
+          }
+          start() { adb shell am force-stop com.example.remotecontrol; adb shell am start -W -n com.example.remotecontrol/.MainActivity > /dev/null; }
+          adb shell svc wifi enable; sleep 15
+          start; look 1-start-on-wifi no
+          adb shell svc wifi disable; look 2-wifi-off-mobile yes
+          adb shell svc wifi enable; look 3-wifi-back no
+          adb shell svc data disable; adb shell svc wifi disable; look 4-no-network yes
+          start; look 5-start-no-network yes
+          adb shell svc data enable; sleep 10; start; look 6-start-on-mobile yes
+          adb shell input keyevent HOME; sleep 2; adb shell svc wifi enable; sleep 20
+          adb shell am start -W -n com.example.remotecontrol/.MainActivity > /dev/null; look 7-back-to-app-on-wifi no
+          adb logcat -d | grep -E "AndroidRuntime|FATAL" | tail -20
+          exit $bad
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots-${{ matrix.api }}
+          path: ${{ runner.temp }}/shots
