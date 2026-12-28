@@ -1,0 +1,65 @@
+name: OSC pointer on Windows
+on:
+  workflow_dispatch:
+    inputs:
+      target_ref:
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  pointer:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.target_ref }}
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - run: git rev-parse HEAD
+      - run: python -m pip install -r agent/requirements.txt
+      - name: Where SendInput puts the pointer
+        working-directory: agent
+        run: |
+          @'
+          import ctypes, sys, time
+          from ctypes import wintypes
+          from remotecontrol.capture import create_capture, MonitorError
+          from remotecontrol.injector import WinSendInput
+          from remotecontrol.inputs import InputEvent
+          user = ctypes.windll.user32
+          def pos():
+              p = wintypes.POINT(); assert user.GetCursorPos(ctypes.byref(p)); return p.x, p.y
+          cap = create_capture("mss")
+          print("mss", cap._sct.monitors, cap.left, cap.top, cap.width, cap.height)
+          print("desk", [user.GetSystemMetrics(i) for i in (76, 77, 78, 79)])
+          bad = 0
+          # The whole screen, then a part of it in the place of a second monitor.
+          for w, h, left, top in [(cap.width, cap.height, cap.left, cap.top), (300, 200, 400, 300), (301, 203, 7, 11)]:
+              inj = WinSendInput(w, h, left, top)
+              for x, y in [(0, 0), (1, 1), (20000, 40000), (32768, 32768), (65534, 65534), (65535, 65535)]:
+                  inj.apply(InputEvent.mouse_move(x, y)); time.sleep(0.05)
+                  want = (left + int(x * (w - 1) / 65535), top + int(y * (h - 1) / 65535))
+                  got = pos(); bad += got != want
+                  print((w, h, left, top), (x, y), "want", want, "got", got)
+          for backend in ("mss", "auto"):
+              try:
+                  create_capture(backend, monitor=7); print(backend, "no error"); bad += 1
+              except MonitorError as e:
+                  print(backend, e)
+          try:
+              c = create_capture("dxgis"); print("dxgis", c.left, c.top, c.width, c.height)
+          except Exception as e:
+              print("dxgis", repr(e))
+          try:
+              create_capture("dxgis", monitor=7)
+          except Exception as e:
+              print("dxgis 7", repr(e))
+          sys.exit(bad)
+          '@ | Set-Content probe.py
+          python probe.py
+      - if: ${{ !cancelled() }}
+        working-directory: agent
+        run: python -m pytest -q tests/test_monitor.py tests/test_injector.py
