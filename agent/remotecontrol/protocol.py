@@ -39,11 +39,13 @@ T_STATS = 0x15
 T_QUALITY = 0x16  # client -> host: <HI (fps, bitrate bits/s)
 T_HELLO_REJECT = 0x17  # host -> phone: plaintext header only, HELLO did not open
 T_IDLE = 0x1B  # phone -> host: <u8 idle> (1 = no input, 0 = input is back)
+T_PRIVATE = 0x1C  # phone <-> host: <u8 on> private mode state
 T_WAKE = 0x20  # phone -> wake helper: <u64 unix_time_ns><16-byte nonce>
 T_WAKE_ACK = 0x21  # wake helper -> phone: <16-byte nonce><u8 state><u8 reserved>
 
 QUALITY_FMT = "<HI"
 IDLE_FMT = "<B"
+PRIVATE_FMT = "<B"
 
 
 def pack_idle(idle: bool) -> bytes:
@@ -56,6 +58,18 @@ def unpack_idle(payload: bytes) -> bool:
     if len(payload) != struct.calcsize(IDLE_FMT):
         raise ProtocolError("bad idle payload size")
     return struct.unpack(IDLE_FMT, payload)[0] != 0
+
+
+def pack_private(on: bool) -> bytes:
+    """T_PRIVATE payload: 1 = private mode on, 0 = off."""
+    return struct.pack(PRIVATE_FMT, 1 if on else 0)
+
+
+def unpack_private(payload: bytes) -> bool:
+    """Return True when a T_PRIVATE payload says private mode is on."""
+    if len(payload) != struct.calcsize(PRIVATE_FMT):
+        raise ProtocolError("bad private payload size")
+    return struct.unpack(PRIVATE_FMT, payload)[0] != 0
 
 # Wake payloads
 WAKE_FMT = "<Q16s"

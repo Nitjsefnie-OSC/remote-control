@@ -98,6 +98,13 @@ class RemoteSession(
     private var statsBytes = 0L
     @Volatile
     private var pendingQuality: ByteArray? = null
+    // Private mode (#51): set by the phone, echoed by the host (a stop from the
+    // laptop also updates this).
+    @Volatile
+    var privateMode = false
+        private set
+    @Volatile
+    private var pendingPrivate: Boolean? = null
     private val decodeMs = ArrayDeque<Double>()
     private val e2eMs = ArrayDeque<Double>()
     private val inputRttMs = ArrayDeque<Double>()
@@ -171,6 +178,12 @@ class RemoteSession(
         putU16(p, 0, fps)
         putU32(p, 2, bitrate)
         pendingQuality = p
+    }
+
+    /** Turn private mode on or off on the host (blank screen + mute).
+     *  Queued for the input thread, like sendQuality. */
+    fun setPrivate(on: Boolean) {
+        pendingPrivate = on
     }
 
     /** Manual quality preset (0 = Low .. 2 = High). Resets adaptive cooldown. */
@@ -377,6 +390,13 @@ class RemoteSession(
                 // hostTime ~= clientTime + (hostNow - (clientSent + rtt/2))
                 clockOffsetNs = hostNowNs + rttNs / 2 - recvNs
             }
+            T_PRIVATE -> if (payload.size >= 1) {
+                try {
+                    privateMode = unpackPrivate(payload)
+                    pendingPrivate = null
+                } catch (_: Exception) {
+                }
+            }
             T_CURSOR -> cursorUpdates += 1
         }
     }
@@ -521,6 +541,14 @@ class RemoteSession(
                 } catch (_: Exception) {
                 }
             }
+            val priv = pendingPrivate
+            if (priv != null) {
+                pendingPrivate = null
+                try {
+                    sendRaw(c2h.seal(T_PRIVATE, packPrivate(priv)))
+                } catch (_: Exception) {
+                }
+            }
             val now = System.nanoTime()
             if (!idle && lastInputNs > 0 && now - lastInputNs > idleAfterNs) {
                 sendIdle(true)
@@ -580,7 +608,7 @@ class RemoteSession(
             append("ping %.2f ms  input rtt %.2f ms\n".format(pingMs, rttP50))
             append("decode p50 %.2f ms  e2e p50 %.2f ms\n".format(decP50, e2eP50))
             append("%.0fx%.0f@%d  cursor %d  decErr %d".format(screenWidth.toDouble(), screenHeight.toDouble(), screenFps, cursorUpdates, decodeErrors))
-            append("  path %s%s".format(if (path.isEmpty()) "?" else path, if (idle) "  idle" else ""))
+            append("  path %s%s%s".format(if (path.isEmpty()) "?" else path, if (idle) "  idle" else "", if (privateMode) "  private" else ""))
         }
         listener.onStats(text)
     }

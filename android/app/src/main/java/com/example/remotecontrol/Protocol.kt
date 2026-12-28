@@ -68,6 +68,7 @@ const val T_STATS = 0x15
 const val T_QUALITY = 0x16
 const val T_HELLO_REJECT = 0x17
 const val T_IDLE = 0x1B
+const val T_PRIVATE = 0x1C
 const val T_WAKE = 0x20
 const val T_WAKE_ACK = 0x21
 
@@ -83,6 +84,14 @@ fun packIdle(idle: Boolean): ByteArray = byteArrayOf(if (idle) 1 else 0)
 
 fun unpackIdle(payload: ByteArray): Boolean {
     if (payload.size != 1) throw ProtocolException("bad idle payload size")
+    return payload[0].toInt() != 0
+}
+
+/** T_PRIVATE payload: 1 = private mode on, 0 = off. Mirrors pack_private. */
+fun packPrivate(on: Boolean): ByteArray = byteArrayOf(if (on) 1 else 0)
+
+fun unpackPrivate(payload: ByteArray): Boolean {
+    if (payload.size != 1) throw ProtocolException("bad private payload size")
     return payload[0].toInt() != 0
 }
 

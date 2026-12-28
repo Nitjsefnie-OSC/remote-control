@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.0 — unreleased
+
+- **Private mode (#51):** new `T_PRIVATE` (0x1C) packet, `<u8 on>`. The phone
+  toggle in the control bar asks the host to blank and mute. On Windows the
+  host shows a black always-on-top tkinter window with a clear note and a stop
+  button, and mutes sound with the mute key on enter and on exit. Off or
+  disconnect restores the screen and sound. Host stats show `private`, the
+  phone stats overlay shows `private` and the button shows `Priv:on/off`.
+  New `agent/remotecontrol/private_mode.py`; Python tests in
+  `test_private_mode.py`.
+
 ## 0.7.0 — unreleased
 
 Wake-on-LAN: start the host from the phone over LAN or Tailscale, plus an

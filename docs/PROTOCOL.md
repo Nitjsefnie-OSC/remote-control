@@ -52,6 +52,7 @@ Receiver replay protection: a 4096-packet sliding window rejects duplicate and o
 | 0x16 | QUALITY | phone -> host | `<u16 fps, u32 bitrate_bps>` (fps 5..120, bitrate 200 kbps..20 Mbps) |
 | 0x17 | HELLO_REJECT | host -> phone | none; plaintext header only (type 0x17, same session as the bad HELLO) |
 | 0x1B | IDLE | phone -> host | `<u8 idle>`: 1 = no input for N seconds, 0 = input is back |
+| 0x1C | PRIVATE | phone <-> host | `<u8 on>`: 1 = private mode on, 0 = off |
 | 0x20 | WAKE | phone -> wake helper | `<u64 unix_time_ns, 16-byte nonce>` (24 bytes) |
 | 0x21 | WAKE_ACK | wake helper -> phone | `<16-byte nonce, u8 state, u8 reserved>` (18 bytes) |
 
@@ -122,6 +123,21 @@ capturing and encoding.
   forces a keyframe and sends frames again. An input packet resumes even if
   the `IDLE(0)` packet was lost.
 - Host stats show `client_idle`; the Android stats overlay shows `idle`.
+
+### Private mode (T_PRIVATE)
+
+The phone can blank and mute the laptop screen while it controls the laptop.
+
+- Phone -> host `PRIVATE` with payload `01` turns private mode on; `00` turns it off.
+- Host -> phone `PRIVATE` echoes the current state. The host also sends `00`
+  when a session ends or is replaced, and when the stop button in the private
+  window is pressed, so the phone toggle stays in step.
+- On Windows the host shows a black always-on-top window with the note
+  "You are being controlled" and a stop button. It also sends the mute key
+  once on enter and once on exit, so the first mute state comes back. The
+  host keep-awake call keeps the screen on.
+- The host stats show `private`; the Android stats overlay shows `private` and
+  the control bar button shows `Priv:on` or `Priv:off`.
 
 ### Quality steps and adaptive bitrate
 
@@ -270,6 +286,7 @@ overrides the saved value for that run.
 | Video meta `<QQHHBBxx` | `protocol.py` | `Protocol.kt` |
 | Input events | `inputs.py` | `Protocol.kt` |
 | Idle payload `<u8>` | `protocol.py` | `Protocol.kt` |
+| Private payload `<u8>` | `protocol.py` | `Protocol.kt` |
 | Key codes (X11 keysyms) | `inputs.py` | `Protocol.kt` |
 
 Verified by `android/app/src/test/java/com/example/remotecontrol/ProtocolVectorsTest.kt` (18 JVM tests) against vectors from `agent/tools/gen_vectors.py`: the Kotlin master key, HKDF session and wake keys, sealed `HELLO` bytes, opened `HELLO_ACK`, reassembled video fragments, all input encoders, the idle payload, and the wake packets (a byte-identical sealed `T_WAKE` / `T_WAKE_ACK` and the opened Python wake packets) match the Python implementation exactly. Rerun `gen_vectors.py` and the Android tests after any protocol change. What remains unverified is Android framework behavior on a device (MediaCodec, sockets, service).

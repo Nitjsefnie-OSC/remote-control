@@ -56,6 +56,7 @@ class SessionActivity : Activity() {
     private lateinit var zoomText: TextView
     private lateinit var session: RemoteSession
     private var qualityButton: Button? = null
+    private var privateButton: Button? = null
     private val mainHandler = Handler(Looper.getMainLooper())
 
     // Connection details (kept for reconnects)
@@ -72,6 +73,8 @@ class SessionActivity : Activity() {
     private var reconnectScheduled = false
     private var pairingRejected = false
     private var qualityIndex = 2
+    // #51: private mode switch state.
+    private var privateWanted = false
 
     private var videoW = 16
     private var videoH = 9
@@ -279,6 +282,13 @@ class SessionActivity : Activity() {
             if (connected) session.setManualQuality(qualityIndex)
         }
         updateQualityLabel()
+        privateButton = findViewById(R.id.privateButton)
+        privateButton?.setOnClickListener {
+            privateWanted = !privateWanted
+            updatePrivateLabel()
+            if (connected) session.setPrivate(privateWanted)
+        }
+        updatePrivateLabel()
 
         // Any touch on the bar keeps it on screen a bit longer; the keyboard
         // (text field focused) also keeps it. A swipe up from the bottom edge
@@ -328,6 +338,10 @@ class SessionActivity : Activity() {
         qualityButton?.text = "Q:" + QUALITY_NAMES[qualityIndex]
     }
 
+    private fun updatePrivateLabel() {
+        privateButton?.text = if (privateWanted) "Priv:on" else "Priv:off"
+    }
+
     private val sessionListener = object : RemoteSession.Listener {
         override fun onConnected(width: Int, height: Int, fps: Int, handshakeMs: Double) {
             mainHandler.post {
@@ -341,6 +355,8 @@ class SessionActivity : Activity() {
                 }
                 // Apply the chosen quality preset to the new session.
                 session.setManualQuality(qualityIndex)
+                // The host leaves private mode on disconnect; restore the switch.
+                if (privateWanted) session.setPrivate(true)
                 statsText.text = "Connected ${width}x${height}@$fps  handshake %.1f ms".format(handshakeMs)
                 showControls()
             }
