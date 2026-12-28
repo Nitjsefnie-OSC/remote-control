@@ -1,12 +1,17 @@
 """Private mode (#51): on/off state, screen blanker and mute calls, host handler."""
 from __future__ import annotations
 
+import sys
+import threading
+import time
+import types
+
 import pytest
 
 from remotecontrol.client import PhoneClient
 from remotecontrol.host import Host, HostConfig
 from remotecontrol.injector import RecordingInjector
-from remotecontrol.private_mode import PrivateMode
+from remotecontrol.private_mode import PrivateMode, _TkBlanker
 from remotecontrol.protocol import (
     T_PRIVATE,
     ProtocolError,
@@ -37,6 +42,123 @@ class FakeMuter:
 
     def __call__(self, on):
         self.calls.append(on)
+
+
+class FakeTkRoot:
+    """Records the thread of every tkinter call and ends mainloop on destroy."""
+
+    def __init__(self):
+        self.owner = threading.get_ident()
+        self.calls = []
+        self.destroyed = threading.Event()
+        self._after = []
+        self.protocol_cb = None
+
+    def _call(self, name):
+        self.calls.append((name, threading.get_ident()))
+
+    def title(self, text):
+        self._call("title")
+
+    def configure(self, **kwargs):
+        self._call("configure")
+
+    def attributes(self, *args):
+        self._call("attributes")
+
+    def protocol(self, name, cb):
+        self._call("protocol")
+        self.protocol_cb = cb
+
+    def after(self, ms, cb, *args):
+        self._call("after")
+        self._after.append(lambda: cb(*args))
+        return "after"
+
+    def mainloop(self):
+        self._call("mainloop")
+        while not self.destroyed.is_set():
+            cbs, self._after = self._after, []
+            for cb in cbs:
+                cb()
+            time.sleep(0.005)
+
+    def destroy(self):
+        self._call("destroy")
+        self.destroyed.set()
+
+
+class FakeWidget:
+    def __init__(self, root):
+        self.root = root
+        root.calls.append(("widget", threading.get_ident()))
+
+    def pack(self, **kwargs):
+        self.root.calls.append(("pack", threading.get_ident()))
+
+
+def install_fake_tkinter(monkeypatch):
+    roots = []
+
+    def make_root():
+        root = FakeTkRoot()
+        roots.append(root)
+        return root
+
+    module = types.SimpleNamespace(
+        Tk=make_root,
+        Label=lambda root, **kw: FakeWidget(root),
+        Button=lambda root, **kw: FakeWidget(root),
+    )
+    monkeypatch.setitem(sys.modules, "tkinter", module)
+    return roots
+
+
+def test_tk_blanker_calls_tk_only_from_the_tk_thread(monkeypatch):
+    roots = install_fake_tkinter(monkeypatch)
+    blanker = _TkBlanker()
+    try:
+        blanker.start(lambda: None)
+        root = roots[0]
+        caller = threading.get_ident()
+        # hide() runs on the host (network) thread, not on the Tk thread.
+        blanker.hide()
+        assert root.destroyed.wait(2.0)
+        assert root.owner != caller
+        # No tkinter call happened on the caller thread: only the Tk thread.
+        assert {ident for _, ident in root.calls} == {root.owner}
+    finally:
+        blanker.hide()
+
+
+def test_tk_blanker_opens_a_new_window_after_hide(monkeypatch):
+    roots = install_fake_tkinter(monkeypatch)
+    blanker = _TkBlanker()
+    try:
+        blanker.start(lambda: None)
+        blanker.hide()
+        assert roots[0].destroyed.wait(2.0)
+        blanker.start(lambda: None)
+        assert len(roots) == 2
+        blanker.hide()
+        assert roots[1].destroyed.wait(2.0)
+        assert {ident for _, ident in roots[1].calls} == {roots[1].owner}
+    finally:
+        blanker.hide()
+
+
+def test_tk_blanker_stop_callback_on_tk_thread_closes_window(monkeypatch):
+    roots = install_fake_tkinter(monkeypatch)
+    blanker = _TkBlanker()
+    try:
+        # The stop button calls hide() on the Tk thread while the window is up.
+        blanker.start(blanker.hide)
+        root = roots[0]
+        root._after.append(root.protocol_cb)
+        assert root.destroyed.wait(2.0)
+        assert {ident for _, ident in root.calls} == {root.owner}
+    finally:
+        blanker.hide()
 
 
 def test_private_payload_roundtrip():

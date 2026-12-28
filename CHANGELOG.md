@@ -1,7 +1,15 @@
 # Changelog
 
-## 0.9.0 — unreleased
+## Unreleased
 
+- **Private mode crash fix (#51):** `_TkBlanker` in `private_mode.py` now keeps
+  every tkinter call on the Tk thread. `hide()` sets a stop flag and waits; the
+  Tk thread closes the window itself. A tkinter call from the network thread
+  crashed the host (`Tcl_AsyncDelete`). New tests with a fake tkinter in
+  `test_private_mode.py` check that no other thread touches Tk.
+- **Wake helper capture:** the host started by the wake helper now uses
+  `--capture mss` instead of `auto`, because dxcam (DXGI) can start and then
+  crash on some Windows PCs. New test in `test_wake_helper.py`.
 - **Copy diagnostics (#56):** a `Copy info` button at the end of the keyboard
   row copies a short plain-text block to paste into an issue: app and Android
   version, phone model, host address and port, and the numbers of the session.

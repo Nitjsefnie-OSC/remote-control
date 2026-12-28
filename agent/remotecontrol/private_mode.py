@@ -93,27 +93,39 @@ class _NoBlanker:
 
 
 class _TkBlanker:
-    """Full-screen black tkinter window with a note and a stop button."""
+    """Full-screen black tkinter window with a note and a stop button.
+
+    Every tkinter call runs on the Tk thread (rc-private). Other threads only
+    set a stop flag; the Tk thread checks the flag and closes the window
+    itself. A Tk call from another thread crashes the whole process.
+    """
+
+    POLL_MS = 50
 
     def __init__(self) -> None:
         self._thread: threading.Thread | None = None
-        self._root = None
+        self._stop = threading.Event()
         self._ready = threading.Event()
 
     def start(self, stop_cb) -> None:
+        old = self._thread
+        if old is not None and old is not threading.current_thread():
+            # A window that is still open: ask it to close and wait for it.
+            self._stop.set()
+            old.join(timeout=2.0)
+        self._stop = threading.Event()
         self._ready.clear()
-        self._root = None
         self._thread = threading.Thread(
-            target=self._run, args=(stop_cb,), daemon=True, name="rc-private"
+            target=self._run, args=(stop_cb, self._stop), daemon=True,
+            name="rc-private",
         )
         self._thread.start()
         self._ready.wait(2.0)
 
-    def _run(self, stop_cb) -> None:
+    def _run(self, stop_cb, stop: threading.Event) -> None:
         import tkinter as tk
 
         root = tk.Tk()
-        self._root = root
         root.title(PRIVATE_TITLE)
         root.configure(bg="black")
         try:
@@ -137,21 +149,42 @@ class _TkBlanker:
             command=stop_cb,
             font=("Segoe UI", 14),
         ).pack(pady=32)
-        self._ready.set()
-        root.mainloop()
-        self._root = None
 
-    def hide(self) -> None:
-        root = self._root
-        if root is not None:
+        def close_when_asked(win) -> None:
+            # Runs on the Tk thread only. The window is passed as an argument,
+            # not captured: a closure that holds the root keeps it alive in a
+            # reference cycle, and it is then freed by the garbage collector on
+            # another thread, which again aborts the process (Tcl_AsyncDelete).
+            if stop.is_set():
+                try:
+                    win.destroy()
+                except Exception:
+                    pass
+                return
             try:
-                root.after(0, root.destroy)
+                win.after(self.POLL_MS, close_when_asked, win)
             except Exception:
                 pass
+
+        root.after(self.POLL_MS, close_when_asked, root)
+        self._ready.set()
+        try:
+            root.mainloop()
+        except Exception:
+            pass
+        # tkinter keeps a module-level reference to the default root. Drop it
+        # here so the Tcl interpreter is freed on the Tk thread. Freed later on
+        # another thread, it aborts the process (Tcl_AsyncDelete).
+        if getattr(tk, "_default_root", None) is root:
+            tk._default_root = None
+
+    def hide(self) -> None:
+        # No tkinter call here: only the Tk thread may touch Tk objects.
+        self._stop.set()
         thread = self._thread
         if thread is not None and thread is not threading.current_thread():
             thread.join(timeout=2.0)
-        self._thread = None
+            self._thread = None
 
 
 class _WinMute:
