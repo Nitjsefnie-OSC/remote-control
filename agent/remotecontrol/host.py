@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from typing import Optional
 
 from .capture import CaptureSource, capture_fps_timer, create_capture
+from .clipboard import ClipboardError, create_clipboard
 from .crypto import (
     DIR_C2H,
     DIR_H2C,
@@ -40,8 +41,13 @@ from .inputs import (
     decode_input,
 )
 from .protocol import (
+    CLIPBOARD_STATUS_ERROR,
+    CLIPBOARD_STATUS_OK,
     DEFAULT_MTU,
     HEADER_SIZE,
+    T_CLIPBOARD_DATA,
+    T_CLIPBOARD_GET,
+    T_CLIPBOARD_SET,
     T_CURSOR,
     T_HELLO,
     T_HELLO_ACK,
@@ -59,8 +65,10 @@ from .protocol import (
     ProtocolError,
     SecureChannel,
     fragment_frame,
+    pack_clipboard_data,
     pack_header,
     pack_private,
+    truncate_utf8,
     unpack_header,
     unpack_idle,
     unpack_private,
@@ -119,6 +127,8 @@ class HostConfig:
     # and mute key; tests pass fakes.
     private_blanker: Optional[object] = None
     private_muter: Optional[object] = None
+    # Clipboard backend: "auto", "win", "x11", "memory" or "none".
+    clipboard: str = "auto"
 
 
 class Host:
@@ -210,6 +220,7 @@ class Host:
         self.injector: Injector = create_injector(
             self.cfg.injector, self.width, self.height
         )
+        self.clipboard = create_clipboard(self.cfg.clipboard)
 
         self._state_lock = threading.Lock()
         self._send_lock = threading.Lock()
@@ -224,6 +235,7 @@ class Host:
         self._paused = False
 
         self._input_q: "queue.Queue" = queue.Queue(maxsize=2048)
+        self._clip_q: "queue.Queue" = queue.Queue(maxsize=64)
         self._deduper = InputDeduper()
         self._stop = threading.Event()
         self._threads = []
@@ -242,6 +254,8 @@ class Host:
         self.last_fps = 0.0
         self.inputs_applied = 0
         self.inputs_duplicate = 0
+        self.clipboard_sets = 0
+        self.clipboard_gets = 0
         self.keyframes_sent = 0
         self.input_detail = {
             "moves": 0, "left_down": 0, "left_up": 0, "right_down": 0,
@@ -262,6 +276,7 @@ class Host:
             threading.Thread(target=self._net_loop, name="rc-net", daemon=True),
             threading.Thread(target=self._video_loop, name="rc-video", daemon=True),
             threading.Thread(target=self._input_loop, name="rc-input", daemon=True),
+            threading.Thread(target=self._clipboard_loop, name="rc-clip", daemon=True),
         ]
         if self.relay_addr is not None:
             self._threads.append(
@@ -620,6 +635,12 @@ class Host:
                 qfps, qbitrate = struct.unpack_from("<HI", payload, 0)
                 if 5 <= qfps <= 120 and 200_000 <= qbitrate <= 20_000_000:
                     self._pending_quality = (qfps, qbitrate)
+        elif t == T_CLIPBOARD_SET:
+            if payload:
+                text = truncate_utf8(payload.decode("utf-8", "replace"))
+                self._enqueue_clipboard("set", text)
+        elif t == T_CLIPBOARD_GET:
+            self._enqueue_clipboard("get", "")
         # Unknown types are ignored.
 
     # -- input injection ---------------------------------------------------
@@ -664,6 +685,38 @@ class Host:
             d["keys"] += 1
         elif event.type == EV_TEXT:
             d["texts"] += 1
+
+    # -- clipboard ---------------------------------------------------------
+    def _enqueue_clipboard(self, kind: str, text: str) -> None:
+        try:
+            self._clip_q.put_nowait((kind, text))
+        except queue.Full:
+            pass
+
+    def _clipboard_loop(self) -> None:
+        """Run clipboard work off the network thread; xclip can block."""
+        while not self._stop.is_set():
+            try:
+                kind, text = self._clip_q.get(timeout=0.05)
+            except queue.Empty:
+                continue
+            if kind == "set":
+                try:
+                    self.clipboard.write(text)
+                    self.clipboard_sets += 1
+                except ClipboardError as exc:
+                    if self.cfg.verbose:
+                        print(f"[host] clipboard set failed: {exc}", flush=True)
+            else:
+                try:
+                    data = truncate_utf8(self.clipboard.read())
+                    payload = pack_clipboard_data(CLIPBOARD_STATUS_OK, data)
+                    self.clipboard_gets += 1
+                except ClipboardError as exc:
+                    payload = pack_clipboard_data(CLIPBOARD_STATUS_ERROR, "")
+                    if self.cfg.verbose:
+                        print(f"[host] clipboard get failed: {exc}", flush=True)
+                self._send_control(T_CLIPBOARD_DATA, payload)
 
     # -- video pipeline ----------------------------------------------------
     def _take_frame(self, frame_id: int, capture_ns: int, encode_ns: int, data: bytes, key: bool) -> None:
@@ -794,6 +847,8 @@ class Host:
                 "inputs_applied": self.inputs_applied,
                 "inputs_duplicate": self.inputs_duplicate,
                 "inputs_detail": dict(self.input_detail),
+                "clipboard_sets": self.clipboard_sets,
+                "clipboard_gets": self.clipboard_gets,
                 "encoder": self.encoder.name,
                 "quality_fps": self._quality_fps,
                 "target_bitrate": self._bitrate,

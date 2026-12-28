@@ -69,6 +69,28 @@
             android:textSize="12sp" />
 
         <Button
+            android:id="@+id/pasteButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minWidth="0dp"
+            android:minHeight="40dp"
+            android:paddingLeft="8dp"
+            android:paddingRight="8dp"
+            android:text="Paste"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/getClipboardButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minWidth="0dp"
+            android:minHeight="40dp"
+            android:paddingLeft="8dp"
+            android:paddingRight="8dp"
+            android:text="Get clip"
+            android:textSize="12sp" />
+
+        <Button
             android:id="@+id/escButton"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"

@@ -201,6 +201,36 @@ class ProtocolVectorsTest {
     }
 
     @Test
+    fun clipboardEncodingMatchesPython() {
+        assertEquals(hexString("clipboard_set"), encodeClipboardText("hi \u2713").toHex())
+        assertEquals(
+            hexString("clipboard_data_ok"),
+            packClipboardData(CLIPBOARD_STATUS_OK, "laptop text \u2713").toHex()
+        )
+        assertEquals(
+            hexString("clipboard_data_error"),
+            packClipboardData(CLIPBOARD_STATUS_ERROR, "").toHex()
+        )
+        val (status, text) = unpackClipboardData(hex("clipboard_data_ok"))
+        assertEquals(CLIPBOARD_STATUS_OK, status)
+        assertEquals("laptop text \u2713", text)
+    }
+
+    @Test
+    fun clipboardTextIsCutOnCharacterBoundary() {
+        // Each '\u2713' is 3 UTF-8 bytes. 8191 bytes ends inside a character.
+        val long = "a" + "\u2713".repeat(4000)
+        val raw = encodeClipboardText(long)
+        assertTrue(raw.size <= CLIPBOARD_MAX_BYTES)
+        // 1 + 3*2730 = 8191 bytes; the next 3-byte character would cross 8192.
+        assertEquals(8191, raw.size)
+        assertEquals(truncateUtf8(long), String(raw, Charsets.UTF_8))
+        assertTrue(String(raw, Charsets.UTF_8).endsWith("\u2713"))
+        assertEquals("", encodeClipboardText("\u2713").let { truncateUtf8("\u2713", 2) })
+        assertEquals("ab", truncateUtf8("ab\u2713", 4))
+    }
+
+    @Test
     fun hostClockConvertedToClientClock() {
         // Client booted at t=1000 s, host at t=7000 s: offset = +6000 s.
         val offset = 6_000_000_000_000L

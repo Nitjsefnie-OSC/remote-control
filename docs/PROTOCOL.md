@@ -53,6 +53,9 @@ Receiver replay protection: a 4096-packet sliding window rejects duplicate and o
 | 0x17 | HELLO_REJECT | host -> phone | none; plaintext header only (type 0x17, same session as the bad HELLO) |
 | 0x1B | IDLE | phone -> host | `<u8 idle>`: 1 = no input for N seconds, 0 = input is back |
 | 0x1C | PRIVATE | phone <-> host | `<u8 on>`: 1 = private mode on, 0 = off |
+| 0x1D | CLIPBOARD_SET | phone -> host | UTF-8 clipboard text to put on the laptop clipboard |
+| 0x1E | CLIPBOARD_GET | phone -> host | empty; ask for the laptop clipboard text |
+| 0x1F | CLIPBOARD_DATA | host -> phone | `<u8 status, utf8 text>` answer to CLIPBOARD_GET |
 | 0x20 | WAKE | phone -> wake helper | `<u64 unix_time_ns, 16-byte nonce>` (24 bytes) |
 | 0x21 | WAKE_ACK | wake helper -> phone | `<16-byte nonce, u8 state, u8 reserved>` (18 bytes) |
 
@@ -163,6 +166,35 @@ Adaptive rules on the phone side (`adaptive.py`; `AdaptiveBitrate.kt`):
 - At most one change per 6 s cooldown, and one step at a time. The lowest and
   highest steps are limits.
 - A manual preset resets the cooldown and starts again from that step.
+
+### Clipboard text
+
+Clipboard text flows both ways inside the existing encrypted session. No new
+port is used, and the text is never logged.
+
+- `CLIPBOARD_SET` (phone -> host): payload is UTF-8 text. The host replaces the
+  laptop clipboard with it. An empty payload is ignored by the host.
+- `CLIPBOARD_GET` (phone -> host): empty payload. The host reads the laptop
+  clipboard and answers `CLIPBOARD_DATA`.
+- `CLIPBOARD_DATA` (host -> phone): `<u8 status>` followed by UTF-8 text.
+  `status` 0 = ok, 1 = the laptop clipboard is not available (for example
+  `xclip` is missing on X11). Text with status 1 is empty.
+
+Limit and truncation: the text payload is at most **8192 UTF-8 bytes**. Longer
+text is cut from the end on a UTF-8 character boundary, so a multi-byte
+character is never split. The limit applies to both directions and fits one
+datagram (20 header + 16 tag + 1 status + 8192 text = 8229 bytes).
+
+There is no retry for clipboard packets: the phone sends `CLIPBOARD_SET` or
+`CLIPBOARD_GET` once. A lost reply means the user taps the button again.
+
+Laptop backends: Windows uses `user32` clipboard calls (`OpenClipboard`,
+`GetClipboardData`, `SetClipboardData`) through `ctypes`; X11 uses `xclip
+-selection clipboard -o / -i`. When `xclip` is missing, the host answers
+`CLIPBOARD_GET` with status 1 and ignores `CLIPBOARD_SET`. Python reference:
+`truncate_utf8`, `encode_clipboard_text`, `pack_clipboard_data`,
+`unpack_clipboard_data` in `agent/remotecontrol/protocol.py`; backends in
+`agent/remotecontrol/clipboard.py`.
 
 ### Ping / clock offset
 
@@ -288,6 +320,7 @@ overrides the saved value for that run.
 | Input events | `inputs.py` | `Protocol.kt` |
 | Idle payload `<u8>` | `protocol.py` | `Protocol.kt` |
 | Private payload `<u8>` | `protocol.py` | `Protocol.kt` |
+| Clipboard payloads `<u8 status, utf8>` / 8192-byte cut | `protocol.py` | `Protocol.kt` |
 | Key codes (X11 keysyms) | `inputs.py` | `Protocol.kt` |
 
-Verified by `android/app/src/test/java/com/example/remotecontrol/ProtocolVectorsTest.kt` (18 JVM tests) against vectors from `agent/tools/gen_vectors.py`: the Kotlin master key, HKDF session and wake keys, sealed `HELLO` bytes, opened `HELLO_ACK`, reassembled video fragments, all input encoders, the idle payload, and the wake packets (a byte-identical sealed `T_WAKE` / `T_WAKE_ACK` and the opened Python wake packets) match the Python implementation exactly. Rerun `gen_vectors.py` and the Android tests after any protocol change. What remains unverified is Android framework behavior on a device (MediaCodec, sockets, service).
+Verified by `android/app/src/test/java/com/example/remotecontrol/ProtocolVectorsTest.kt` (20 JVM tests) against vectors from `agent/tools/gen_vectors.py`: the Kotlin master key, HKDF session and wake keys, sealed `HELLO` bytes, opened `HELLO_ACK`, reassembled video fragments, all input encoders, the idle payload, the clipboard text payloads and the wake packets (a byte-identical sealed `T_WAKE` / `T_WAKE_ACK` and the opened Python wake packets) match the Python implementation exactly. Rerun `gen_vectors.py` and the Android tests after any protocol change. What remains unverified is Android framework behavior on a device (MediaCodec, sockets, service).

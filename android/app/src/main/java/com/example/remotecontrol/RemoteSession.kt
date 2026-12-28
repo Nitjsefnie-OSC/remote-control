@@ -37,6 +37,9 @@ class RemoteSession(
         fun onConnected(width: Int, height: Int, fps: Int, handshakeMs: Double)
         fun onStats(text: String)
 
+        /** Reply to requestClipboard(): status 0 = ok, 1 = laptop clipboard unavailable. */
+        fun onClipboard(status: Int, text: String)
+
         /** retryable=false means the pair was rejected (bad code/host id): do
          *  not retry, because every failed HELLO counts toward the host's
          *  lockout after 10 failures in 60 s. */
@@ -142,6 +145,11 @@ class RemoteSession(
         private set
     @Volatile
     private var pendingPrivate: Boolean? = null
+    // Clipboard text (#26): set by the UI thread, sent by the input thread.
+    @Volatile
+    private var pendingClipboardSet: ByteArray? = null
+    @Volatile
+    private var pendingClipboardGet = false
 
     private class PendingInput(
         val payload: ByteArray,
@@ -193,6 +201,20 @@ class RemoteSession(
      *  Queued for the input thread, like sendQuality. */
     fun setPrivate(on: Boolean) {
         pendingPrivate = on
+    }
+
+    /** Put text on the laptop clipboard (UTF-8, cut to 8192 bytes).
+     *  Called from the UI thread: queued for the input thread, like sendQuality. */
+    fun sendClipboardText(text: String) {
+        val payload = encodeClipboardText(text)
+        if (payload.isEmpty()) return
+        pendingClipboardSet = payload
+    }
+
+    /** Ask the laptop for its clipboard text. The reply comes to onClipboard().
+     *  Called from the UI thread: queued for the input thread. */
+    fun requestClipboard() {
+        pendingClipboardGet = true
     }
 
     /** Ask the host for a new video fps and bitrate (bits/s).
@@ -448,6 +470,13 @@ class RemoteSession(
                 }
             }
             T_CURSOR -> cursorUpdates += 1
+            T_CLIPBOARD_DATA -> {
+                try {
+                    val (status, text) = unpackClipboardData(payload)
+                    listener.onClipboard(status, text)
+                } catch (_: Exception) {
+                }
+            }
         }
     }
 
@@ -596,6 +625,21 @@ class RemoteSession(
                 pendingQuality = null
                 try {
                     sendRaw(c2h.seal(T_QUALITY, quality))
+                } catch (_: Exception) {
+                }
+            }
+            val clipSet = pendingClipboardSet
+            if (clipSet != null) {
+                pendingClipboardSet = null
+                try {
+                    sendRaw(c2h.seal(T_CLIPBOARD_SET, clipSet))
+                } catch (_: Exception) {
+                }
+            }
+            if (pendingClipboardGet) {
+                pendingClipboardGet = false
+                try {
+                    sendRaw(c2h.seal(T_CLIPBOARD_GET, ByteArray(0)))
                 } catch (_: Exception) {
                 }
             }

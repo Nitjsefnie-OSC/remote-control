@@ -20,6 +20,9 @@ from .adaptive import QUALITY_STEPS, AdaptiveBitrate
 from .protocol import (
     DEFAULT_MTU,
     HEADER_SIZE,
+    T_CLIPBOARD_DATA,
+    T_CLIPBOARD_GET,
+    T_CLIPBOARD_SET,
     T_CURSOR,
     T_HELLO,
     T_HELLO_ACK,
@@ -35,7 +38,9 @@ from .protocol import (
     FrameReassembler,
     ProtocolError,
     SecureChannel,
+    encode_clipboard_text,
     pack_idle,
+    unpack_clipboard_data,
     unpack_header,
 )
 from .relay import encode_control, parse_control
@@ -143,6 +148,7 @@ class PhoneClient:
         self.input_lost = 0
         self.pongs = 0
         self.cursor_updates = 0
+        self.clipboard_replies: List[tuple] = []
         self.last_pong_rtt_ms = 0.0
         self.latest_frame = None
         self._run_start = 0.0
@@ -307,6 +313,16 @@ class PhoneClient:
         payload = struct.pack("<HI", fps, bitrate)
         self.sock.sendto(self.c2h.seal(T_QUALITY, payload), self.host_addr)
 
+    def send_clipboard(self, text: str) -> int:
+        """Put text on the laptop clipboard. Returns bytes sent (<= 8192)."""
+        payload = encode_clipboard_text(text)
+        self.sock.sendto(self.c2h.seal(T_CLIPBOARD_SET, payload), self.host_addr)
+        return len(payload)
+
+    def request_clipboard(self) -> None:
+        """Ask the host for the laptop clipboard text (T_CLIPBOARD_DATA reply)."""
+        self.sock.sendto(self.c2h.seal(T_CLIPBOARD_GET, b""), self.host_addr)
+
     # -- receive -----------------------------------------------------------
     def _request_keyframe(self) -> None:
         self.keyframe_requests += 1
@@ -403,6 +419,11 @@ class PhoneClient:
                 self.pongs += 1
             elif t == T_CURSOR:
                 self.cursor_updates += 1
+            elif t == T_CLIPBOARD_DATA:
+                try:
+                    self.clipboard_replies.append(unpack_clipboard_data(payload))
+                except ProtocolError:
+                    pass
             elif t == T_STATS:
                 pass
         self._pump_input()

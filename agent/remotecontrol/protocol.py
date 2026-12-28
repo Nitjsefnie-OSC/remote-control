@@ -40,6 +40,9 @@ T_QUALITY = 0x16  # client -> host: <HI (fps, bitrate bits/s)
 T_HELLO_REJECT = 0x17  # host -> phone: plaintext header only, HELLO did not open
 T_IDLE = 0x1B  # phone -> host: <u8 idle> (1 = no input, 0 = input is back)
 T_PRIVATE = 0x1C  # phone <-> host: <u8 on> private mode state
+T_CLIPBOARD_SET = 0x1D  # phone -> host: UTF-8 clipboard text (max 8192 bytes)
+T_CLIPBOARD_GET = 0x1E  # phone -> host: empty; ask for the laptop clipboard
+T_CLIPBOARD_DATA = 0x1F  # host -> phone: <u8 status> + UTF-8 clipboard text
 T_WAKE = 0x20  # phone -> wake helper: <u64 unix_time_ns><16-byte nonce>
 T_WAKE_ACK = 0x21  # wake helper -> phone: <16-byte nonce><u8 state><u8 reserved>
 
@@ -92,6 +95,12 @@ DEFAULT_MTU = 1200
 HELLO_FMT = "<8s"
 
 PING_FMT = "<QQ"  # client send time ns, echo
+
+# Clipboard text limit: 8192 UTF-8 bytes in one sealed datagram. Longer text
+# is cut on a UTF-8 character boundary. Status byte 0 = ok, 1 = unavailable.
+CLIPBOARD_MAX_BYTES = 8192
+CLIPBOARD_STATUS_OK = 0
+CLIPBOARD_STATUS_ERROR = 1
 
 
 class ProtocolError(Exception):
@@ -190,6 +199,46 @@ class SecureChannel:
         body = datagram[HEADER_SIZE:]
         plain = self.cipher.open(header, body, pkt.seq)
         return pkt, plain
+
+
+# --------------------------------------------------------------------------
+# Clipboard
+# --------------------------------------------------------------------------
+
+
+def truncate_utf8(text: str, max_bytes: int = CLIPBOARD_MAX_BYTES) -> str:
+    """Cut text to max_bytes of UTF-8 without splitting a character."""
+    if max_bytes <= 0:
+        return ""
+    raw = text.encode("utf-8")
+    if len(raw) <= max_bytes:
+        return text
+    end = max_bytes
+    while end > 0 and (raw[end] & 0xC0) == 0x80:
+        end -= 1  # step back over a UTF-8 continuation byte
+    return raw[:end].decode("utf-8")
+
+
+def encode_clipboard_text(text: str) -> bytes:
+    """Payload for T_CLIPBOARD_SET: UTF-8 text, truncated to the limit."""
+    return truncate_utf8(text).encode("utf-8")
+
+
+def pack_clipboard_data(status: int, text: str) -> bytes:
+    """Payload for T_CLIPBOARD_DATA: <u8 status> + UTF-8 text."""
+    if status not in (CLIPBOARD_STATUS_OK, CLIPBOARD_STATUS_ERROR):
+        raise ValueError("unknown clipboard status")
+    return bytes([status]) + encode_clipboard_text(text)
+
+
+def unpack_clipboard_data(payload: bytes) -> Tuple[int, str]:
+    """Return (status, text) from a T_CLIPBOARD_DATA payload."""
+    if not payload:
+        raise ProtocolError("short clipboard payload")
+    status = payload[0]
+    if status not in (CLIPBOARD_STATUS_OK, CLIPBOARD_STATUS_ERROR):
+        raise ProtocolError(f"unknown clipboard status {status}")
+    return status, payload[1:].decode("utf-8", "replace")
 
 
 # --------------------------------------------------------------------------

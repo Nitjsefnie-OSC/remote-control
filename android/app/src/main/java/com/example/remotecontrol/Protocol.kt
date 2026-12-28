@@ -69,6 +69,9 @@ const val T_QUALITY = 0x16
 const val T_HELLO_REJECT = 0x17
 const val T_IDLE = 0x1B
 const val T_PRIVATE = 0x1C
+const val T_CLIPBOARD_SET = 0x1D
+const val T_CLIPBOARD_GET = 0x1E
+const val T_CLIPBOARD_DATA = 0x1F
 const val T_WAKE = 0x20
 const val T_WAKE_ACK = 0x21
 
@@ -94,6 +97,13 @@ fun unpackPrivate(payload: ByteArray): Boolean {
     if (payload.size != 1) throw ProtocolException("bad private payload size")
     return payload[0].toInt() != 0
 }
+
+// Clipboard text limit: 8192 UTF-8 bytes in one sealed datagram. Longer text
+// is cut on a UTF-8 character boundary. Matches CLIPBOARD_MAX_BYTES in
+// protocol.py.
+const val CLIPBOARD_MAX_BYTES = 8192
+const val CLIPBOARD_STATUS_OK = 0
+const val CLIPBOARD_STATUS_ERROR = 1
 
 // Input event types and key codes (X11 keysyms) -- match inputs.py -----------
 const val EV_MOUSE_MOVE = 1
@@ -351,6 +361,43 @@ fun hostNsToClientNs(hostNs: Long, clockOffsetNs: Long): Long = hostNs - clockOf
 // Unused import guard: keep ByteBuffer/Order referenced for future expansions.
 @Suppress("unused")
 private fun leBuffer(size: Int): ByteBuffer = ByteBuffer.allocate(size).order(ByteOrder.LITTLE_ENDIAN)
+
+// Clipboard packets ----------------------------------------------------------
+
+/** Cut text to maxBytes of UTF-8 without splitting a character. */
+fun truncateUtf8(text: String, maxBytes: Int = CLIPBOARD_MAX_BYTES): String {
+    if (maxBytes <= 0) return ""
+    val raw = text.toByteArray(Charsets.UTF_8)
+    if (raw.size <= maxBytes) return text
+    var end = maxBytes
+    while (end > 0 && (raw[end].toInt() and 0xC0) == 0x80) end--
+    return String(raw, 0, end, Charsets.UTF_8)
+}
+
+/** T_CLIPBOARD_SET payload: UTF-8 text, truncated to the limit. */
+fun encodeClipboardText(text: String): ByteArray = truncateUtf8(text).toByteArray(Charsets.UTF_8)
+
+/** T_CLIPBOARD_DATA payload: <u8 status> + UTF-8 text. Mirrors pack_clipboard_data. */
+fun packClipboardData(status: Int, text: String): ByteArray {
+    require(status == CLIPBOARD_STATUS_OK || status == CLIPBOARD_STATUS_ERROR) {
+        "unknown clipboard status"
+    }
+    val body = encodeClipboardText(text)
+    val b = ByteArray(1 + body.size)
+    b[0] = status.toByte()
+    System.arraycopy(body, 0, b, 1, body.size)
+    return b
+}
+
+/** Return (status, text) from a T_CLIPBOARD_DATA payload. Mirrors unpack_clipboard_data. */
+fun unpackClipboardData(payload: ByteArray): Pair<Int, String> {
+    if (payload.isEmpty()) throw ProtocolException("short clipboard payload")
+    val status = payload[0].toInt() and 0xFF
+    if (status != CLIPBOARD_STATUS_OK && status != CLIPBOARD_STATUS_ERROR) {
+        throw ProtocolException("unknown clipboard status $status")
+    }
+    return status to String(payload, 1, payload.size - 1, Charsets.UTF_8)
+}
 
 // Wake packets ---------------------------------------------------------------
 

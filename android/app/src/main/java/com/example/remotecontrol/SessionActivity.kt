@@ -270,6 +270,31 @@ class SessionActivity : Activity() {
             }
         }
         buildKeyRow()
+        // Paste: copy the phone clipboard text to the laptop clipboard.
+        findViewById<Button>(R.id.pasteButton).setOnClickListener {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            val text = cm?.primaryClip?.takeIf { it.itemCount > 0 }
+                ?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+            if (text.isEmpty()) {
+                Toast.makeText(this, "Phone clipboard is empty.", Toast.LENGTH_SHORT).show()
+            } else if (!connected) {
+                Toast.makeText(this, "Not connected yet.", Toast.LENGTH_SHORT).show()
+            } else {
+                session.sendClipboardText(text)
+                val tooLong = text.toByteArray(Charsets.UTF_8).size > CLIPBOARD_MAX_BYTES
+                val note = if (tooLong) " (cut to $CLIPBOARD_MAX_BYTES bytes)" else ""
+                Toast.makeText(this, "Sent phone clipboard to the laptop$note", Toast.LENGTH_SHORT).show()
+            }
+        }
+        // Get clip: ask the laptop for its clipboard text and copy it here.
+        findViewById<Button>(R.id.getClipboardButton).setOnClickListener {
+            if (!connected) {
+                Toast.makeText(this, "Not connected yet.", Toast.LENGTH_SHORT).show()
+            } else {
+                session.requestClipboard()
+                Toast.makeText(this, "Asking the laptop for its clipboard...", Toast.LENGTH_SHORT).show()
+            }
+        }
         findViewById<Button>(R.id.escButton).setOnClickListener {
             sendKeyWithModifiers(KEY_ESCAPE)
         }
@@ -479,6 +504,25 @@ class SessionActivity : Activity() {
         override fun onStats(text: String) {
             mainHandler.post {
                 if (!destroyed && connected) statsText.text = text
+            }
+        }
+
+        override fun onClipboard(status: Int, text: String) {
+            mainHandler.post {
+                if (destroyed) return@post
+                if (status != CLIPBOARD_STATUS_OK) {
+                    Toast.makeText(
+                        this@SessionActivity,
+                        "Laptop clipboard is not available. On Linux, install xclip.",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                    return@post
+                }
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                cm?.setPrimaryClip(ClipData.newPlainText("laptop clipboard", text))
+                val note = if (text.isEmpty()) "Laptop clipboard is empty."
+                else "Laptop clipboard copied to the phone (${text.length} characters)."
+                Toast.makeText(this@SessionActivity, note, Toast.LENGTH_SHORT).show()
             }
         }
 
