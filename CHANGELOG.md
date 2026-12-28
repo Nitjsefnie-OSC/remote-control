@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.0 — unreleased
+
+- **Connection report (#49):** a `Report` button shows ping (min and average),
+  jitter, frame loss and a Good/Fair/Poor score with a one-line reason
+  (`summarizeConnection()`, `LinkStats.kt`). Read-only, no new settings. JVM
+  tests in `LinkStatsTest.kt`.
+
 ## 0.7.0 — unreleased
 
 Wake-on-LAN: start the host from the phone over LAN or Tailscale, plus an

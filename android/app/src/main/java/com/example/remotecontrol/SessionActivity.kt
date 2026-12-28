@@ -1,6 +1,7 @@
 package com.example.remotecontrol
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
@@ -279,6 +280,13 @@ class SessionActivity : Activity() {
             if (connected) session.setManualQuality(qualityIndex)
         }
         updateQualityLabel()
+        findViewById<Button>(R.id.reportButton).setOnClickListener {
+            AlertDialog.Builder(this)
+                .setTitle("Connection report")
+                .setMessage(session.connectionReport())
+                .setPositiveButton("OK", null)
+                .show()
+        }
 
         // Any touch on the bar keeps it on screen a bit longer; the keyboard
         // (text field focused) also keeps it. A swipe up from the bottom edge
