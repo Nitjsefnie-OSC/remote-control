@@ -81,6 +81,8 @@ class HostConfig:
     bitrate: int = 4_000_000
     mtu: int = DEFAULT_MTU
     capture: str = "auto"
+    # Shared monitor, 0 = main. The synthetic capture has none.
+    monitor: int = 0
     injector: str = "auto"
     # "libx264" (software), "auto" (probe hardware first), or an encoder name.
     encoder: str = "libx264"
@@ -195,7 +197,7 @@ class Host:
         self.address = self.sock.getsockname()
 
         self.capture: CaptureSource = create_capture(
-            self.cfg.capture, self.cfg.width, self.cfg.height
+            self.cfg.capture, self.cfg.width, self.cfg.height, self.cfg.monitor
         )
         self.width = self.capture.width
         self.height = self.capture.height
@@ -208,7 +210,7 @@ class Host:
         self._pending_quality: Optional[tuple] = None
         self._last_frame_at = 0.0
         self.injector: Injector = create_injector(
-            self.cfg.injector, self.width, self.height
+            self.cfg.injector, self.width, self.height, self.capture.left, self.capture.top
         )
 
         self._state_lock = threading.Lock()

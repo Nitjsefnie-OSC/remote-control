@@ -18,6 +18,7 @@ import threading
 import time
 
 from .beacon import lan_mac
+from .capture import MonitorError
 from .client import PhoneClient
 from .host import Host, HostConfig
 from .inputs import InputEvent
@@ -136,6 +137,7 @@ def cmd_host(args) -> int:
         fps=args.fps,
         bitrate=args.bitrate,
         capture=args.capture,
+        monitor=args.monitor,
         injector=args.injector,
         code=args.code or None,
         encoder=args.encoder,
@@ -148,7 +150,11 @@ def cmd_host(args) -> int:
         relay_room=args.room or None,
         update_check=not getattr(args, "no_update_check", False),
     )
-    host = Host(cfg)
+    try:
+        host = Host(cfg)
+    except MonitorError as exc:
+        print(f"[host] bad --monitor: {exc}", flush=True)
+        return 2
     info = host.pairing_info()
     print("PAIRING", json.dumps(info), flush=True)
     # Windows tray icon (#57): state, pause, open log, restart, stop.
@@ -420,6 +426,7 @@ def build_parser() -> argparse.ArgumentParser:
     h.add_argument("--fps", type=int, default=60)
     h.add_argument("--bitrate", type=int, default=4_000_000)
     h.add_argument("--capture", default="auto")
+    h.add_argument("--monitor", type=int, default=0, help="monitor to share, 0 = main (default)")
     h.add_argument("--injector", default="auto")
     h.add_argument("--code", default="")
     h.add_argument("--encoder", default="auto", help="auto, libx264, h264_qsv, h264_nvenc, h264_amf, h264_mf")

@@ -158,4 +158,4 @@ Decode call alone: 1.96 ms median. Input RTT: 0.55 ms median. So on loopback the
 
 ## Not in this prototype
 
-Hardware capture/encode, FEC/NACK for video, local cursor drawing and prediction, full NAT traversal beyond a simple direct try, audio, multi-monitor, file transfer. Each is a planned next step.
+Hardware capture/encode, FEC/NACK for video, local cursor drawing and prediction, full NAT traversal beyond a simple direct try, audio, picking the monitor from the phone (the host has `--monitor`), file transfer. Each is a planned next step.

@@ -183,6 +183,7 @@ them):
 | `--port` | `47800` | UDP port. |
 | `--fps` | `60` | Capture rate. |
 | `--capture` | `auto` | `dxgis` (Windows), `mss` (X11), `synthetic` (tests). |
+| `--monitor` | `0` | Screen to share, `0` is the main one. The pointer from the phone lands on this screen. A number that does not exist stops the host with a message. |
 | `--injector` | `auto` | `win` (Windows), `x11`, `recording` (tests). |
 | `--encoder` | `auto` | `auto`, `libx264`, or a hardware encoder name. |
 | `--no-keep-awake` | off | Do not keep the laptop awake while the host runs. |
@@ -316,7 +317,7 @@ docs/                  architecture, protocol and testing notes
 ## Testing
 
 ```bash
-# Python (159 tests: unit, security and loopback end-to-end)
+# Python (169 tests: unit, security and loopback end-to-end)
 cd agent
 ..\.venv\Scripts\python.exe -m pytest        # Windows
 ../.venv/bin/python -m pytest                # Linux and macOS

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.0 — unreleased
+
+- **Pick the monitor (#64, step 1):** `host --monitor N` shares screen `N`
+  (0 = main, the default), and a number that does not exist stops the host with
+  a message. The pointer lands on the shared screen: until now `WinSendInput`
+  spread the phone screen over all monitors, and `X11Xdotool` counted from the
+  corner of the desktop. Tests in `test_monitor.py`.
+
 ## 0.8.0 — 2026-12-28
 
 - **Input resend timer (#48):** `RemoteSession.inputLoop()` now uses

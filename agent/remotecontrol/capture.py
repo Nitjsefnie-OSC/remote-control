@@ -19,9 +19,16 @@ from typing import Optional
 import numpy as np
 
 
+class MonitorError(ValueError):
+    """The chosen monitor does not exist."""
+
+
 class CaptureSource(ABC):
     width: int
     height: int
+    # Place of the picture on the desktop, so the pointer lands on this monitor.
+    left: int = 0
+    top: int = 0
 
     @abstractmethod
     def grab(self) -> np.ndarray:
@@ -80,6 +87,11 @@ class MssCapture(CaptureSource):
             mss_gdi.CAPTUREBLT = 0
 
         self._sct = mss.mss()
+        # The first entry is the whole desktop, the monitors follow.
+        count = len(self._sct.monitors) - 1
+        if monitor >= count:
+            self._sct.close()
+            raise MonitorError(f"no monitor {monitor}: there are {count}, numbered from 0")
         mon = self._sct.monitors[monitor + 1 if monitor >= 0 else 0]
         self._region = region or {
             "left": mon["left"],
@@ -87,6 +99,8 @@ class MssCapture(CaptureSource):
             "width": mon["width"],
             "height": mon["height"],
         }
+        self.left = int(self._region["left"])
+        self.top = int(self._region["top"])
         self.width = int(self._region["width"])
         self.height = int(self._region["height"])
 
@@ -107,9 +121,15 @@ class DxgiCapture(CaptureSource):
 
         self.width = 0
         self.height = 0
-        self._cam = dxcam.create(output_idx=monitor, output_color="BGR")
+        try:
+            self._cam = dxcam.create(output_idx=monitor, output_color="BGR")
+        except IndexError:
+            raise MonitorError(f"no monitor {monitor} on the first graphics adapter") from None
         if self._cam is None:
             raise RuntimeError("dxcam could not create a DXGI output")
+        # dxcam has no public name for the place of its output.
+        place = self._cam._output.desc.DesktopCoordinates
+        self.left, self.top = place.left, place.top
         frame = self._cam.grab()
         if frame is None:
             # Headless or locked desktop: fall back to size query.
@@ -131,24 +151,29 @@ def create_capture(
     backend: str = "auto",
     width: int = 1280,
     height: int = 720,
+    monitor: int = 0,
 ) -> CaptureSource:
+    if monitor < 0:
+        raise MonitorError(f"no monitor {monitor}: they are numbered from 0")
     backend = (backend or "auto").lower()
     if backend == "synthetic":
         return SyntheticCapture(width, height)
     if backend == "auto":
         if sys.platform == "win32":
             try:
-                return DxgiCapture()
+                return DxgiCapture(monitor)
             except Exception:
                 pass
         try:
-            return MssCapture()
+            return MssCapture(monitor)
+        except MonitorError:
+            raise
         except Exception:
             return SyntheticCapture(width, height)
     if backend == "mss":
-        return MssCapture()
+        return MssCapture(monitor)
     if backend == "dxgi" or backend == "dxgis":
-        return DxgiCapture()
+        return DxgiCapture(monitor)
     raise ValueError(f"unknown capture backend {backend!r}")
 
 
