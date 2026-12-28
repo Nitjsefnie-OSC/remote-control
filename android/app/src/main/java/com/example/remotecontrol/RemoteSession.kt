@@ -10,6 +10,14 @@ import java.util.ArrayDeque
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.max
 
+/** Input resend delay: at least 30 ms, and at least one ping RTT when known (#48). */
+const val INPUT_RESEND_MIN_NS = 30_000_000L
+
+fun inputResendNs(pingMs: Double): Long {
+    if (pingMs.isNaN() || pingMs <= 0.0) return INPUT_RESEND_MIN_NS
+    return max(INPUT_RESEND_MIN_NS, (pingMs * 1_000_000.0).toLong())
+}
+
 /**
  * Phone-side remote session: UDP transport, handshake, video reassembly and
  * MediaCodec decode, plus reliable-enough input sending. Protocol matches
@@ -526,7 +534,8 @@ class RemoteSession(
                 sendIdle(true)
             }
             maybeAdapt(now)
-            val resendNs = 30_000_000L
+            // #48: at least one RTT, so a slow link does not resend every input.
+            val resendNs = inputResendNs(pingMs)
             val due = ArrayList<Pair<Int, PendingInput>>()
             var lost = 0
             synchronized(pendingLock) {

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.0 — unreleased
+
+- **Input resend timer (#48):** `RemoteSession.inputLoop()` now uses
+  `max(30 ms, ping RTT)` (`inputResendNs()`) so a slow link does not send every
+  input twice. Host dedupe window unchanged. JVM tests in `InputResendTest.kt`.
+
 ## 0.7.0 — unreleased
 
 Wake-on-LAN: start the host from the phone over LAN or Tailscale, plus an
