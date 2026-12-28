@@ -8,9 +8,13 @@ import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.View
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.CheckBox
@@ -25,6 +29,15 @@ import java.net.SocketTimeoutException
 private data class BeaconHit(val ip: String, val info: BeaconInfo)
 
 class MainActivity : Activity() {
+    // #61: keeps the "Not on Wi-Fi" note right while this screen shows.
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+            showWifiNote(caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI))
+        }
+
+        override fun onLost(network: Network) = showWifiNote(false)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Keep the pairing token out of screenshots and the recents preview.
@@ -383,12 +396,36 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.connectButton).performClick()
     }
 
+    override fun onStart() {
+        super.onStart()
+        // The callback says nothing while the phone has no network at all.
+        showWifiNote(isOnWifi())
+        try {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            cm.registerDefaultNetworkCallback(networkCallback, Handler(Looper.getMainLooper()))
+        } catch (_: Exception) {
+        }
+    }
+
+    override fun onStop() {
+        try {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            cm.unregisterNetworkCallback(networkCallback)
+        } catch (_: Exception) {
+        }
+        super.onStop()
+    }
+
     override fun onDestroy() {
         super.onDestroy()
     }
 
     companion object {
         private const val REQUEST_QR_SCAN = 42
+    }
+
+    private fun showWifiNote(onWifi: Boolean) {
+        findViewById<View>(R.id.wifiNote).visibility = if (onWifi) View.GONE else View.VISIBLE
     }
 
     private fun isOnWifi(): Boolean {

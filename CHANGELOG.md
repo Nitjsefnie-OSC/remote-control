@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.0 — unreleased
+
+- **Note when not on Wi-Fi (#61):** the main screen shows "Not on Wi-Fi. Use the
+  Tailscale address, or join the laptop Wi-Fi." while the active network is not
+  Wi-Fi, and hides it when Wi-Fi is back. Connect is never blocked. No new
+  permission.
+
 ## 0.8.0 — 2026-12-28
 
 - **Input resend timer (#48):** `RemoteSession.inputLoop()` now uses
