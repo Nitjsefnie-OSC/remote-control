@@ -156,6 +156,8 @@ class Host:
         # True while the phone has no input (T_IDLE). The video loop then
         # stops capturing and encoding until input or T_IDLE(0) comes back.
         self._idle = False
+        # Tray "pause control": frames and input injection hold until resumed.
+        self._paused = False
 
         # Basic online guessing defence: after repeated failed HELLO opens from
         # one address, ignore it for a while. Offline guessing is stopped by
@@ -327,6 +329,23 @@ class Host:
             "mac": (self.cfg.mac or lan_mac()).lower(),
             "helper_port": self.helper_port,
         }
+
+    @property
+    def paused(self) -> bool:
+        return self._paused
+
+    def set_paused(self, paused: bool) -> bool:
+        """Pause or resume video and input injection. True if it changed."""
+        paused = bool(paused)
+        if self._paused == paused:
+            return False
+        self._paused = paused
+        if not paused:
+            with self._keyframe_lock:
+                self._keyframe_wanted = True
+        if self.cfg.verbose:
+            print(f"[host] control {'paused' if paused else 'resumed'}", flush=True)
+        return True
 
     def _close_session(self) -> None:
         with self._state_lock:
@@ -561,6 +580,9 @@ class Host:
                 event = self._input_q.get(timeout=0.05)
             except queue.Empty:
                 continue
+            if event.type != EV_CLOSE and self._paused:
+                # Paused from the tray: drop input until resume.
+                continue
             try:
                 self.injector.apply(event)
                 self.inputs_applied += 1
@@ -647,6 +669,10 @@ class Host:
                 # a keyframe.
                 time.sleep(0.005)
                 continue
+            if self._paused:
+                # Paused from the tray: hold frames until resume.
+                time.sleep(0.005)
+                continue
 
             if self._pending_quality is not None:
                 self._apply_quality(*self._pending_quality)
@@ -726,6 +752,7 @@ class Host:
                 "quality_fps": self._quality_fps,
                 "target_bitrate": self._bitrate,
                 "client_idle": self._idle,
+                "paused": self._paused,
                 "path": self.path,
             }
 

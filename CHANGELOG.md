@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.0 — unreleased
+
+- **Host tray icon (#57):** on Windows the host shows a tray icon whose icon
+  and tooltip follow the state (running, connected, paused, stopped). Menu:
+  state, pause/resume control, open `host.log`, restart host, stop host. No
+  new package (`ctypes` + `Shell_NotifyIcon`). Off with `--no-tray`. Host
+  gains `set_paused()`; stats show `paused`. State mapping tests in
+  `test_tray.py`.
+
 ## 0.7.0 — unreleased
 
 Wake-on-LAN: start the host from the phone over LAN or Tailscale, plus an

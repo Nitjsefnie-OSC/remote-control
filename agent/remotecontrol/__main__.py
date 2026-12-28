@@ -10,8 +10,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import secrets
+import subprocess
 import sys
+import threading
 import time
 
 from .beacon import lan_mac
@@ -120,10 +123,44 @@ def cmd_host(args) -> int:
         if keep_awake:
             print("[host] keeping the laptop awake while running", flush=True)
     host.start()
+
+    # Windows tray icon (#57): state, pause, open log, restart, stop.
+    stop_event = threading.Event()
+    restart_event = threading.Event()
+    tray = None
+    if sys.platform == "win32" and not getattr(args, "no_tray", False):
+        try:
+            from .tray import WinTray
+
+            log_path = os.path.join(
+                os.environ.get("LOCALAPPDATA", os.path.expanduser("~")),
+                "RemoteControl",
+                "host.log",
+            )
+
+            def _open_log() -> None:
+                if os.path.exists(log_path):
+                    os.startfile(log_path)  # type: ignore[attr-defined]
+
+            tray = WinTray(
+                host=host,
+                log_path=log_path,
+                on_pause=lambda: host.set_paused(not host.paused),
+                on_log=_open_log,
+                on_restart=restart_event.set,
+                on_stop=stop_event.set,
+            )
+            tray.start()
+        except Exception as exc:
+            print(f"[host] tray not started: {exc!r}", flush=True)
+            tray = None
+
     try:
         end = time.monotonic() + args.duration if args.duration > 0 else None
         while True:
             time.sleep(1.0)
+            if stop_event.is_set() or restart_event.is_set():
+                break
             if pairing_path is not None and sync_pairing(host, pairing_path):
                 print("PAIRING", json.dumps(host.pairing_info()), flush=True)
             snap = host.stats_snapshot()
@@ -133,6 +170,8 @@ def cmd_host(args) -> int:
     except KeyboardInterrupt:
         pass
     finally:
+        if tray is not None:
+            tray.stop()
         if keep_awake:
             _set_keep_awake(False)
         host.stop()
@@ -141,6 +180,16 @@ def cmd_host(args) -> int:
                 lock.close()
             except OSError:
                 pass
+    if restart_event.is_set():
+        # Start a fresh host process with the same command line, then exit.
+        flags = 0
+        if sys.platform == "win32":
+            flags = 0x00000008 | 0x00000200  # DETACHED_PROCESS | NEW_PROCESS_GROUP
+        subprocess.Popen(
+            [sys.executable, "-m", "remotecontrol", *sys.argv[1:]],
+            cwd=os.getcwd(),
+            creationflags=flags,
+        )
     return 0
 
 
@@ -319,6 +368,7 @@ def build_parser() -> argparse.ArgumentParser:
     h.add_argument("--relay", default="", help="relay server HOST:PORT (with --room); lets the phone find this host and fall back to the relay")
     h.add_argument("--room", default="", help="relay room code (with --relay), for example a short random string")
     h.add_argument("--duration", type=float, default=0.0, help="seconds; 0 = run until stopped")
+    h.add_argument("--no-tray", action="store_true", help="do not show the Windows tray icon")
     h.set_defaults(func=cmd_host)
 
     pr = sub.add_parser("pairing", help="show the saved host id and code; --rotate makes a new code")
