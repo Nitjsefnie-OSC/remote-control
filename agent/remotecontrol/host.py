@@ -156,6 +156,8 @@ class Host:
         # True while the phone has no input (T_IDLE). The video loop then
         # stops capturing and encoding until input or T_IDLE(0) comes back.
         self._idle = False
+        # Last auto-update message, shown in the tray menu when set.
+        self.update_message: Optional[str] = None
 
         # Basic online guessing defence: after repeated failed HELLO opens from
         # one address, ignore it for a while. Offline guessing is stopped by

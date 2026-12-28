@@ -107,6 +107,7 @@ def cmd_host(args) -> int:
         helper_port=0 if args.no_helper else args.helper_port,
         relay_addr=relay_addr,
         relay_room=args.room or None,
+        update_check=not getattr(args, "no_update_check", False),
     )
     host = Host(cfg)
     info = host.pairing_info()
@@ -120,6 +121,19 @@ def cmd_host(args) -> int:
         if keep_awake:
             print("[host] keeping the laptop awake while running", flush=True)
     host.start()
+
+    # Auto-update check (#54): one quiet log line when a newer release exists.
+    updater = None
+    if cfg.update_check:
+        from .updates import UpdateChecker
+
+        def _on_update(message: str) -> None:
+            host.update_message = message
+            print(f"[host] {message}", flush=True)
+
+        updater = UpdateChecker(on_update=_on_update)
+        updater.start()
+
     try:
         end = time.monotonic() + args.duration if args.duration > 0 else None
         while True:
@@ -133,6 +147,8 @@ def cmd_host(args) -> int:
     except KeyboardInterrupt:
         pass
     finally:
+        if updater is not None:
+            updater.stop()
         if keep_awake:
             _set_keep_awake(False)
         host.stop()
@@ -319,6 +335,7 @@ def build_parser() -> argparse.ArgumentParser:
     h.add_argument("--relay", default="", help="relay server HOST:PORT (with --room); lets the phone find this host and fall back to the relay")
     h.add_argument("--room", default="", help="relay room code (with --relay), for example a short random string")
     h.add_argument("--duration", type=float, default=0.0, help="seconds; 0 = run until stopped")
+    h.add_argument("--no-update-check", action="store_true", help="do not ask GitHub for a newer release")
     h.set_defaults(func=cmd_host)
 
     pr = sub.add_parser("pairing", help="show the saved host id and code; --rotate makes a new code")

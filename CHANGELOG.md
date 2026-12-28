@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.0 — unreleased
+
+- **Auto-update check (#54):** new `agent/remotecontrol/updates.py`. On start
+  and once a day the host asks GitHub Releases for the latest tag and logs
+  `Update available: vX (running Y)` when it is newer. Network errors stay
+  quiet. Versions compare by number (`0.10.0` > `0.9.0`); pre-release and bad
+  tags are ignored. Off with `--no-update-check`. Tests in
+  `test_update_check.py`.
+
 ## 0.7.0 — unreleased
 
 Wake-on-LAN: start the host from the phone over LAN or Tailscale, plus an
