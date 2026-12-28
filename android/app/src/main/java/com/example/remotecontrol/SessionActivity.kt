@@ -2,6 +2,8 @@ package com.example.remotecontrol
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
@@ -25,6 +27,7 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.min
@@ -333,6 +336,24 @@ class SessionActivity : Activity() {
         showControls()
     }
 
+    /** Copy the session numbers as plain text, to paste into an issue (#56). */
+    private fun copyDiagnostics() {
+        val text = diagnosticsText(
+            appVersion = packageManager.getPackageInfo(packageName, 0).versionName ?: "?",
+            androidVersion = "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
+            phoneModel = "${Build.MANUFACTURER} ${Build.MODEL}",
+            host = host,
+            port = port,
+            n = session.numbers(),
+        )
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("RemoteControl diagnostics", text))
+        // Android 13 and later show their own message for a copy.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            Toast.makeText(this, "Diagnostics copied", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private fun showControls() {
         controls.visibility = View.VISIBLE
         statsText.visibility = View.VISIBLE
@@ -374,7 +395,7 @@ class SessionActivity : Activity() {
 
     // -- keyboard row (#59) -------------------------------------------------
 
-    /** Build the optional row: Ctrl, Alt, Shift, Win and F1..F12. */
+    /** Build the optional row: Ctrl, Alt, Shift, Win, F1..F12 and Copy info. */
     private fun buildKeyRow() {
         val mods = listOf(
             "Ctrl" to MOD_CTRL,
@@ -396,6 +417,10 @@ class SessionActivity : Activity() {
             b.setOnClickListener { sendKeyWithModifiers(KEY_F1 + i) }
             keyRow.addView(b)
         }
+        // #56: here and not in the bar below, where it would push the text field off a small phone.
+        val copy = makeRowButton("Copy info")
+        copy.setOnClickListener { copyDiagnostics() }
+        keyRow.addView(copy)
         updateModifierButtons()
     }
 

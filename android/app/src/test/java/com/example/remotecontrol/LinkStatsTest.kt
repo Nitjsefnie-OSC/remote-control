@@ -3,6 +3,7 @@ package com.example.remotecontrol
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Locale
 
 /** JVM tests for the connection report (#49). */
 class LinkStatsTest {
@@ -66,5 +67,45 @@ class LinkStatsTest {
         assertTrue(r.pingAvgMs.isNaN())
         assertTrue(r.reason.contains("no ping yet"))
         assertTrue(r.reason.contains("0.0% loss"))
+    }
+
+    @Test
+    fun diagnosticsTextHoldsEveryLineOfTheBlock() {
+        val before = Locale.getDefault()
+        Locale.setDefault(Locale.GERMANY)
+        try {
+            val n = SessionNumbers(12.34, 59.9, 5012.0, 7, 4.26, 38.6, 1, 8, 2)
+            assertEquals(
+                """
+                App: 0.8.0
+                Android: 14 (API 34)
+                Phone: Google Pixel 8
+                Host: 192.0.2.7:47800
+                Ping: 12.3 ms
+                FPS: 59.9
+                Bitrate: 5012.0 kbps
+                Dropped frames: 7
+                Decode p50: 4.3 ms
+                E2E p50: 38.6 ms
+                Input lost: 1
+                Keyframes: 8
+                Decoder errors: 2
+                """.trimIndent(),
+                diagnosticsText("0.8.0", "14 (API 34)", "Google Pixel 8", "192.0.2.7", 47800, n),
+            )
+        } finally {
+            Locale.setDefault(before)
+        }
+    }
+
+    @Test
+    fun diagnosticsTextBeforeTheFirstFrame() {
+        val nan = Double.NaN
+        val n = SessionNumbers(nan, nan, nan, 0, nan, nan, 0, 0, 0)
+        val lines = diagnosticsText("0.8.0", "14", "Pixel", "2001:db8::7", 47800, n).lines()
+        assertTrue(lines.contains("Host: [2001:db8::7]:47800"))
+        assertTrue(lines.contains("Ping: -- ms"))
+        assertTrue(lines.contains("FPS: --"))
+        assertTrue(lines.contains("E2E p50: -- ms"))
     }
 }

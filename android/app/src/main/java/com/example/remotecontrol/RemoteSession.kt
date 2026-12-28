@@ -7,7 +7,6 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.SocketTimeoutException
 import java.util.ArrayDeque
-import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.max
 
@@ -94,9 +93,12 @@ class RemoteSession(
     private var framesReceived = 0
     @Volatile
     private var framesDropped = 0
+    @Volatile
     private var keyframesReceived = 0
     private var keyframeRequests = 0
+    @Volatile
     private var decodeErrors = 0
+    @Volatile
     private var inputLost = 0
     private var cursorUpdates = 0
     private var lastFrameId = -1
@@ -104,6 +106,7 @@ class RemoteSession(
     private var lastRenderedNs = 0L
     private var lastKeyframeReqNs = 0L
     private var clockOffsetNs = Long.MIN_VALUE // host clock minus client clock
+    @Volatile
     private var pingMs = Double.NaN
     private val pingHistory = ArrayDeque<Double>()
     private var lastPingSentNs = 0L
@@ -115,6 +118,11 @@ class RemoteSession(
     private val inputRttMs = ArrayDeque<Double>()
     private var statsStartNs = System.nanoTime()
     private var statsFrames = 0
+    // Last values of the stats overlay, for the diagnostics block (#56).
+    @Volatile
+    private var lastFps = Double.NaN
+    @Volatile
+    private var lastKbps = Double.NaN
     private var lastStatsSentNs = 0L
     // Idle-aware streaming: no input for 20 s -> T_IDLE(1); next input -> T_IDLE(0).
     private val idleAfterNs = 20_000_000_000L
@@ -214,8 +222,18 @@ class RemoteSession(
         }
     }
 
-    private fun fmt1(v: Double): String =
-        if (v.isNaN()) "--" else String.format(Locale.US, "%.1f", v)
+    /** The numbers of this session for the diagnostics block (#56). */
+    fun numbers(): SessionNumbers = SessionNumbers(
+        pingMs = pingMs,
+        fps = lastFps,
+        kbps = lastKbps,
+        framesDropped = framesDropped,
+        decodeP50Ms = synchronized(decodeMs) { percentile(decodeMs, 50.0) },
+        e2eP50Ms = synchronized(e2eMs) { percentile(e2eMs, 50.0) },
+        inputLost = inputLost,
+        keyframes = keyframesReceived,
+        decoderErrors = decodeErrors,
+    )
 
     /** Manual quality preset (0 = Low .. 2 = High). Resets adaptive cooldown. */
     fun setManualQuality(index: Int) {
@@ -630,6 +648,8 @@ class RemoteSession(
         val elapsed = (now - statsStartNs) / 1e9
         val fps = if (elapsed > 0) statsFrames / elapsed else 0.0
         val kbps = if (elapsed > 0) statsBytes * 8.0 / 1000.0 / elapsed else 0.0
+        lastFps = fps
+        lastKbps = kbps
         statsFrames = 0
         statsBytes = 0
         statsStartNs = now

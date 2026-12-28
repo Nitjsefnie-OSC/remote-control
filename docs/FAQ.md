@@ -43,5 +43,6 @@ issues.
 
 Open an issue with the Windows and Android versions, whether you connected
 over LAN or Tailscale, the steps to reproduce the problem, and any error
-shown by the app or agent. Remove private addresses and other sensitive
-details before posting.
+shown by the app or agent. `Copy info`, at the end of the row with the F keys,
+copies the versions, the laptop address and the numbers of the session. Remove
+private addresses and other sensitive details before posting.

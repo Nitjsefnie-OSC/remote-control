@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.0 — unreleased
+
+- **Copy diagnostics (#56):** a `Copy info` button at the end of the keyboard
+  row copies a short plain-text block to paste into an issue: app and Android
+  version, phone model, host address and port, and the numbers of the session.
+  The pairing code, the host id and the relay room stay out
+  (`diagnosticsText()`, `LinkStats.kt`). JVM tests in `LinkStatsTest.kt`.
+
 ## 0.8.0 — 2026-12-28
 
 - **Input resend timer (#48):** `RemoteSession.inputLoop()` now uses

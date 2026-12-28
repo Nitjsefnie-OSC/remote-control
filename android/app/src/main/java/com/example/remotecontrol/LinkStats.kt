@@ -79,3 +79,48 @@ fun summarizeConnection(
         reason = reason,
     )
 }
+
+/** One decimal, with a point in every language; "--" for a value not measured yet. */
+fun fmt1(v: Double): String =
+    if (v.isNaN()) "--" else String.format(Locale.US, "%.1f", v)
+
+/** The numbers of the current session that the diagnostics block shows (#56). */
+data class SessionNumbers(
+    val pingMs: Double,
+    val fps: Double,
+    val kbps: Double,
+    val framesDropped: Int,
+    val decodeP50Ms: Double,
+    val e2eP50Ms: Double,
+    val inputLost: Int,
+    val keyframes: Int,
+    val decoderErrors: Int,
+)
+
+/**
+ * Plain-text block to paste into an issue (#56). The pairing code, the host id
+ * and the relay room are secrets: they are not parameters, so they cannot get in.
+ */
+fun diagnosticsText(
+    appVersion: String,
+    androidVersion: String,
+    phoneModel: String,
+    host: String,
+    port: Int,
+    n: SessionNumbers,
+): String = listOf(
+    "App: $appVersion",
+    "Android: $androidVersion",
+    "Phone: $phoneModel",
+    // An IPv6 address needs brackets before a port.
+    "Host: ${if (':' in host) "[$host]" else host}:$port",
+    "Ping: ${fmt1(n.pingMs)} ms",
+    "FPS: ${fmt1(n.fps)}",
+    "Bitrate: ${fmt1(n.kbps)} kbps",
+    "Dropped frames: ${n.framesDropped}",
+    "Decode p50: ${fmt1(n.decodeP50Ms)} ms",
+    "E2E p50: ${fmt1(n.e2eP50Ms)} ms",
+    "Input lost: ${n.inputLost}",
+    "Keyframes: ${n.keyframes}",
+    "Decoder errors: ${n.decoderErrors}",
+).joinToString("\n")
