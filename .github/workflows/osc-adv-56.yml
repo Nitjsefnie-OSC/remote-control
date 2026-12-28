@@ -70,13 +70,16 @@ jobs:
             adb shell am force-stop com.example.remotecontrol
             adb shell am start -W -n com.example.remotecontrol/.SessionActivity --es host 10.0.2.2 --ei port 47800 --es code "$CODE" --es host_id "$ID"
             sleep 14
-            # A tap in the bottom strip and a swipe up bring the bar back.
-            for try in 1 2 3; do
-              adb shell input swipe 640 715 640 500 200; [ $try = 1 ] && look "start-$d"; adb shell input swipe 1100 590 200 590 200; look "bar-$d"
-              B=$(python3 -c "import re;m=re.search(r'text=\"Copy info\"[^>]*?bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]', open('bar-$d.xml').read(), re.I);print(*( [(int(m[1])+int(m[3]))//2,(int(m[2])+int(m[4]))//2] if m else []))")
-              [ -n "$B" ] && break
-            done
-            adb shell input swipe 640 715 640 500 200; adb shell input tap $B; sleep 1; look "copied-$d"
+            # Places read from the pictures of run 52304041143: uiautomator finds no idle state while the video plays.
+            [ $d = 320 ] && T="1188 585" || T="1167 608"
+            adb shell input swipe 640 715 640 500 200; adb shell input swipe 1100 590 200 590 200; sleep 1
+            adb exec-out screencap -p > "bar-$d.png"
+            adb shell input swipe 640 715 640 500 200; adb shell input tap $T; sleep 1
+            adb exec-out screencap -p > "copied-$d.png"
+            # Paste into the text field, to read the clipboard.
+            adb shell input swipe 640 715 640 500 200; adb shell input tap 60 675; sleep 2; adb shell input keyevent 279; sleep 2
+            adb exec-out screencap -p > "pasted-$d.png"
+            adb shell dumpsys clipboard | head -40 > "clip-$d.txt"
           done
           adb logcat -d | grep -iE "remotecontrol|clipboard" | tail -40 > logcat.txt
           tail -5 host.txt; exit 0
