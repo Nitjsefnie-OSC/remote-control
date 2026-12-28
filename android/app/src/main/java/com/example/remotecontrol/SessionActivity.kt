@@ -38,6 +38,9 @@ import kotlin.math.roundToInt
  *  - tap             : left click at that point of the laptop screen
  *  - press + drag    : left button held and dragged (select, move, sliders)
  *  - long press      : right click at that point
+ *  - long press, then small move: drag lock (left button stays down until
+ *    the next tap; a small drag marker shows)
+ *  - Mid button      : middle click at the last touched point
  *  - pinch           : zoom the video (80% .. 400%) around the pinch point
  *  - two fingers drag: scroll wheel when not zoomed in, pan the zoomed view
  *  - zoom buttons    : - / + step the zoom around the screen centre
@@ -51,6 +54,7 @@ class SessionActivity : Activity() {
     private lateinit var videoContainer: FrameLayout
     private lateinit var surfaceView: SurfaceView
     private lateinit var controls: View
+    private lateinit var dragMarker: View
     private lateinit var statsText: TextView
     private lateinit var textInput: EditText
     private lateinit var zoomText: TextView
@@ -92,6 +96,9 @@ class SessionActivity : Activity() {
     private var movedDist = 0f
     private var dragging = false
     private var multiTouch = false
+    // #60: drag lock keeps the left button down until the next tap.
+    private var dragLocked = false
+    private var suppressTap = false
     private var gestureMode = MODE_NONE
     private var wheelAccum = 0f
     private var lastWheelY = 0f
@@ -163,6 +170,7 @@ class SessionActivity : Activity() {
         videoContainer = findViewById(R.id.videoContainer)
         surfaceView = findViewById(R.id.surfaceView)
         controls = findViewById(R.id.controls)
+        dragMarker = findViewById(R.id.dragMarker)
         statsText = findViewById(R.id.statsText)
         textInput = findViewById(R.id.textInput)
         zoomText = findViewById(R.id.zoomText)
@@ -259,6 +267,13 @@ class SessionActivity : Activity() {
         }
         findViewById<Button>(R.id.backButton).setOnClickListener {
             session.sendKey(KEY_BACKSPACE, true); session.sendKey(KEY_BACKSPACE, false)
+        }
+        findViewById<Button>(R.id.middleButton).setOnClickListener {
+            val nx = normX(downX)
+            val ny = normY(downY)
+            session.sendMouseMove(nx, ny)
+            session.sendMouseButton(MOUSE_MIDDLE, true, nx, ny)
+            session.sendMouseButton(MOUSE_MIDDLE, false, nx, ny)
         }
         findViewById<Button>(R.id.zoomOutButton).setOnClickListener {
             zoomAbout(1f / ZOOM_STEP, videoContainer.width / 2f, videoContainer.height / 2f)
@@ -543,6 +558,29 @@ class SessionActivity : Activity() {
 
     private fun handleTouch(event: MotionEvent) {
         if (!sessionStarted) return
+        // #60: a tap while drag-locked releases the left button and does nothing else.
+        if (dragLocked && event.actionMasked == MotionEvent.ACTION_DOWN) {
+            val nx = normX(event.x)
+            val ny = normY(event.y)
+            session.sendMouseMove(nx, ny)
+            session.sendMouseButton(MOUSE_LEFT, false, nx, ny)
+            dragLocked = false
+            dragMarker.visibility = View.GONE
+            suppressTap = true
+            downX = event.x
+            downY = event.y
+            lastX = event.x
+            lastY = event.y
+            return
+        }
+        if (suppressTap) {
+            if (event.actionMasked == MotionEvent.ACTION_UP ||
+                event.actionMasked == MotionEvent.ACTION_CANCEL
+            ) {
+                suppressTap = false
+            }
+            return
+        }
         // A gesture that started in the bottom edge strip while the controls
         // are hidden: swipe up shows the controls, a plain tap still clicks.
         if (revealPending) {
@@ -626,9 +664,16 @@ class SessionActivity : Activity() {
                     lastX = event.x
                     lastY = event.y
                     movedDist += hypot(dx, dy)
-                    if (!dragging && movedDist > touchSlop) {
-                        // Pressed and moved: start a left-button drag at the down point.
-                        dragging = true
+                    if (!dragging && !dragLocked && movedDist > touchSlop) {
+                        val heldMs = event.eventTime - downTime
+                        if (heldMs >= 500L && movedDist < touchSlop * 3f) {
+                            // Long press then a small move: lock the left button down
+                            // until the next tap, so long drags do not run out of screen.
+                            dragLocked = true
+                            dragMarker.visibility = View.VISIBLE
+                        } else {
+                            dragging = true
+                        }
                         session.sendMouseButton(MOUSE_LEFT, true, normX(downX), normY(downY))
                     }
                     session.sendMouseMove(normX(event.x), normY(event.y))
@@ -640,7 +685,9 @@ class SessionActivity : Activity() {
                 gestureMode = MODE_NONE
             }
             MotionEvent.ACTION_UP -> {
-                if (!multiTouch && !dragging) {
+                if (dragLocked) {
+                    // Keep the left button down until the next tap.
+                } else if (!multiTouch && !dragging) {
                     val nx = normX(downX)
                     val ny = normY(downY)
                     val duration = event.eventTime - downTime
@@ -658,8 +705,12 @@ class SessionActivity : Activity() {
                 gestureMode = MODE_NONE
             }
             MotionEvent.ACTION_CANCEL -> {
-                if (dragging) {
+                if (dragging || dragLocked) {
                     session.sendMouseButton(MOUSE_LEFT, false, normX(lastX), normY(lastY))
+                }
+                if (dragLocked) {
+                    dragLocked = false
+                    dragMarker.visibility = View.GONE
                 }
                 dragging = false
                 multiTouch = false
@@ -737,7 +788,16 @@ class SessionActivity : Activity() {
             cm.unregisterNetworkCallback(networkCallback)
         } catch (_: Exception) {
         }
-        if (::session.isInitialized) session.stop()
+        if (::session.isInitialized) {
+            if (dragLocked) {
+                try {
+                    session.sendMouseButton(MOUSE_LEFT, false, normX(lastX), normY(lastY))
+                } catch (_: Exception) {
+                }
+                dragLocked = false
+            }
+            session.stop()
+        }
         stopKeepAlive()
     }
 }
